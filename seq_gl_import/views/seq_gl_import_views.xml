@@ -137,9 +137,12 @@
         </field>
     </record>
 
+    <!-- account.menu_finance_entries is the Accounting menu that holds
+         Journal Entries. Verified against the database rather than guessed:
+         account.menu_finance_entries_actions does not exist in Odoo 19. -->
     <menuitem id="menu_seq_gl_import"
               name="Import Accounts Workbook"
-              parent="account.menu_finance_entries_actions"
+              parent="account.menu_finance_entries"
               action="action_seq_gl_import"
               sequence="90"/>
 
