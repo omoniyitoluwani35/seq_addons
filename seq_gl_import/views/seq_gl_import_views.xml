@@ -31,6 +31,7 @@
                             <field name="file" filename="filename"/>
                             <field name="filename" invisible="1"/>
                             <field name="general_journal_id"/>
+                            <field name="opening_date"/>
                         </group>
                         <group>
                             <field name="decide_count"/>
@@ -83,11 +84,12 @@
                         </page>
                         <page string="Entries" name="entries">
                             <field name="entry_ids">
-                                <list decoration-danger="status == 'changed'"
+                                <list decoration-danger="status == 'changed' or not balanced"
                                       decoration-muted="status == 'existing'"
-                                      decoration-warning="not balanced">
+                                      decoration-warning="date_source != 'line'">
                                     <field name="status"/>
                                     <field name="date"/>
+                                    <field name="date_source"/>
                                     <field name="narration"/>
                                     <field name="bank_codes"/>
                                     <field name="journal_id"/>

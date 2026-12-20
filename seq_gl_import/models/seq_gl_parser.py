@@ -30,6 +30,7 @@ GL
     net to zero.
 """
 
+import calendar
 import hashlib
 import re
 from datetime import date, datetime
@@ -180,6 +181,39 @@ def parse_tb(sheet):
         }
 
 
+MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_abbr) if m}
+_M = "|".join(MONTHS)
+# "Jan - March 2026", "August - September 2026", "Apr-May 2026", "Sept 2026"
+PERIOD_RANGE = re.compile(rf"\b({_M})[a-z]*\s*(?:-|–|to)\s*({_M})[a-z]*\s*(\d{{4}})", re.I)
+PERIOD_ONE = re.compile(rf"\b({_M})[a-z]*\s+(\d{{4}})", re.I)
+
+# A real narration begins "Being ...". Anything else closing a block is a
+# section header - "PROVIDUS BANK 2026" - which belongs to what comes after,
+# not to what came before.
+NARRATION_START = ("being", "to record", "represents")
+
+
+def looks_like_narration(text):
+    return (text or "").strip().lower().startswith(NARRATION_START)
+
+
+def parse_period(text):
+    """The last day of the period a narration names, or None.
+
+    "Being Rent expensed for Arusha for Jan - March 2026" dates to
+    2026-03-31, which is where the accountant would have posted it.
+    """
+    match = PERIOD_RANGE.search(text or "")
+    if match:
+        month, year = MONTHS[match.group(2)[:3].lower()], int(match.group(3))
+    else:
+        match = PERIOD_ONE.search(text or "")
+        if not match:
+            return None
+        month, year = MONTHS[match.group(1)[:3].lower()], int(match.group(2))
+    return date(year, month, calendar.monthrange(year, month)[1])
+
+
 def parse_gl(sheet):
     """Yield one dict per journal entry of the GL sheet.
 
@@ -187,6 +221,7 @@ def parse_gl(sheet):
     numbers so anything rejected later can be pointed at.
     """
     pending = []
+    heading = ""
     row_number = 0
     for row in sheet.iter_rows(values_only=True):
         row_number += 1
@@ -197,15 +232,19 @@ def parse_gl(sheet):
 
         is_narration = not code and amount is None and bool(text)
         if is_narration:
+            narration = looks_like_narration(text)
             if pending:
                 yield {
-                    "narration": text,
+                    # A header closing a block describes what follows, so the
+                    # block takes the heading that opened it instead.
+                    "narration": text if narration else heading,
                     "lines": pending,
                     "first_row": pending[0]["row"],
                     "last_row": row_number,
                 }
                 pending = []
-            # else: a section header, with nothing above it to close.
+            if not narration:
+                heading = text
             continue
 
         if code and amount is not None:

@@ -63,6 +63,14 @@ class SeqGlImportEntry(models.Model):
 
     narration = fields.Char(required=True)
     date = fields.Date()
+    date_source = fields.Selection([
+        ("line", "From its own lines"),
+        ("narration", "Period named in the narration"),
+        ("previous entry", "Inherited from the entry above"),
+        ("opening", "Opening date"),
+    ], readonly=True, help="How this entry's date was established. Anything "
+                           "other than 'From its own lines' is inferred and "
+                           "worth a look.")
     first_row = fields.Integer("Sheet row", readonly=True)
     last_row = fields.Integer(readonly=True)
 

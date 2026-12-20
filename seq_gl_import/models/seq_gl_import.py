@@ -44,6 +44,13 @@ class SeqGlImport(models.Model):
     entry_changed = fields.Integer(compute="_compute_counts")
     log = fields.Text(readonly=True)
 
+    opening_date = fields.Date(
+        default="2025-12-31",
+        required=True,
+        help="Where the opening trial balance is dated, and the fallback for "
+             "any entry whose date cannot be established another way.",
+    )
+
     general_journal_id = fields.Many2one(
         "account.journal",
         domain="[('type','=','general')]",
@@ -192,9 +199,25 @@ class SeqGlImport(models.Model):
         }
 
         Entry = self.env["seq.gl.import.entry"]
+        previous = False
         for entry in entries:
             lines = entry["lines"]
             dates = [l["date"] for l in lines if l["date"]]
+            # 52 of 193 entries carry no date on any line, so it has to be
+            # established. In order of how much it can be trusted.
+            if dates:
+                when, source = max(dates), "line"
+            else:
+                named = parser.parse_period(entry["narration"])
+                if named:
+                    when, source = named, "narration"
+                elif "trial balance" in (entry["narration"] or "").lower():
+                    when, source = self.opening_date, "opening"
+                elif previous:
+                    when, source = previous, "previous entry"
+                else:
+                    when, source = self.opening_date, "opening"
+            previous = when
             banks = sorted({l["code"] for l in lines if l["code"].startswith("84")})
             matched = sum(1 for l in lines if l["fingerprint"] in posted)
             if matched == 0:
@@ -207,7 +230,8 @@ class SeqGlImport(models.Model):
             record = Entry.create({
                 "import_id": self.id,
                 "narration": entry["narration"] or _("(no narration)"),
-                "date": max(dates) if dates else False,
+                "date": when,
+                "date_source": source,
                 "first_row": entry["first_row"],
                 "last_row": entry["last_row"],
                 "line_count": len(lines),
