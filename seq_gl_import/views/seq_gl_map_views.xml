@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_seq_gl_class_map_list" model="ir.ui.view">
+        <field name="name">seq.gl.class.map.list</field>
+        <field name="model">seq.gl.class.map</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="account_class"/>
+                <field name="account_type"/>
+                <field name="note"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_seq_gl_class_map" model="ir.actions.act_window">
+        <field name="name">Account Class Mapping</field>
+        <field name="res_model">seq.gl.class.map</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">One row per ACCOUNT CLASS</p>
+            <p>Matching is exact, including the accountant's spelling. A class
+               the workbook uses but this table does not know sends its accounts
+               to the accountant rather than being guessed at.</p>
+        </field>
+    </record>
+
+    <record id="view_seq_gl_account_map_list" model="ir.ui.view">
+        <field name="name">seq.gl.account.map.list</field>
+        <field name="model">seq.gl.account.map</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="code"/>
+                <field name="code_override"/>
+                <field name="account_type"/>
+                <field name="reconcile"/>
+                <field name="note"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_seq_gl_account_map" model="ir.actions.act_window">
+        <field name="name">Account Overrides</field>
+        <field name="res_model">seq.gl.account.map</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Decisions the class column cannot express</p>
+            <p>A decision made here is remembered, so the same workbook never
+               asks twice. Changing the type of an account that already has
+               posted entries moves money between statement sections.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_seq_gl_maps" name="GL Import Mapping"
+              parent="account.account_account_menu" sequence="95"/>
+    <menuitem id="menu_seq_gl_class_map" name="Account Class Mapping"
+              parent="menu_seq_gl_maps" action="action_seq_gl_class_map" sequence="10"/>
+    <menuitem id="menu_seq_gl_account_map" name="Account Overrides"
+              parent="menu_seq_gl_maps" action="action_seq_gl_account_map" sequence="20"/>
+
+</odoo>

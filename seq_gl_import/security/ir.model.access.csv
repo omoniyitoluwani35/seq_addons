@@ -1,0 +1,9 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_seq_gl_import,seq.gl.import,model_seq_gl_import,account.group_account_manager,1,1,1,1
+access_seq_gl_import_account,seq.gl.import.account,model_seq_gl_import_account,account.group_account_manager,1,1,1,1
+access_seq_gl_import_entry,seq.gl.import.entry,model_seq_gl_import_entry,account.group_account_manager,1,1,1,1
+access_seq_gl_import_line,seq.gl.import.line,model_seq_gl_import_line,account.group_account_manager,1,1,1,1
+access_seq_gl_class_map,seq.gl.class.map,model_seq_gl_class_map,account.group_account_manager,1,1,1,1
+access_seq_gl_account_map,seq.gl.account.map,model_seq_gl_account_map,account.group_account_manager,1,1,1,1
+access_seq_gl_class_map_user,seq.gl.class.map read,model_seq_gl_class_map,account.group_account_readonly,1,0,0,0
+access_seq_gl_account_map_user,seq.gl.account.map read,model_seq_gl_account_map,account.group_account_readonly,1,0,0,0

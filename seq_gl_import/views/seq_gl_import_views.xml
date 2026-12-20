@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_seq_gl_import_form" model="ir.ui.view">
+        <field name="name">seq.gl.import.form</field>
+        <field name="model">seq.gl.import</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_parse" type="object" string="Read workbook"
+                            class="oe_highlight" invisible="state != 'draft'"/>
+                    <button name="action_accept_confirmable" type="object"
+                            string="Accept the suggested types"
+                            invisible="state != 'parsed'"/>
+                    <button name="action_apply_accounts" type="object"
+                            string="Apply chart of accounts" class="oe_highlight"
+                            invisible="state != 'parsed'"/>
+                    <button name="action_check" type="object" string="Run checks"
+                            class="oe_highlight" invisible="state != 'mapped'"/>
+                    <button name="action_create_entries" type="object"
+                            string="Create entries" class="oe_highlight"
+                            invisible="state != 'checked'"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="September 2026 accounts"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="file" filename="filename"/>
+                            <field name="filename" invisible="1"/>
+                            <field name="general_journal_id"/>
+                        </group>
+                        <group>
+                            <field name="decide_count"/>
+                            <field name="entry_new"/>
+                            <field name="entry_existing"/>
+                            <field name="entry_changed"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="decide_count == 0">
+                        <strong><field name="decide_count" readonly="1"/> account(s)
+                        need a decision.</strong> Nothing is imported while any
+                        account could land in the wrong place. Open the Accounts
+                        tab, set a type on each row marked <em>Decide</em>, then
+                        apply the chart.
+                    </div>
+                    <div class="alert alert-danger" role="alert"
+                         invisible="entry_changed == 0">
+                        <strong><field name="entry_changed" readonly="1"/> entry(ies)
+                        changed upstream.</strong> Some of their lines are already
+                        in the ledger and some are not, which means the workbook
+                        was edited after it was last imported. These are left
+                        alone: creating them would half-duplicate the entry.
+                        Review each, then reverse and repost it if the change
+                        should stand.
+                    </div>
+                    <notebook>
+                        <page string="Accounts" name="accounts">
+                            <field name="account_ids">
+                                <list editable="bottom"
+                                      decoration-danger="state == 'decide'"
+                                      decoration-muted="state == 'settled'">
+                                    <field name="state"/>
+                                    <field name="raw_code"/>
+                                    <field name="code"/>
+                                    <field name="name"/>
+                                    <field name="account_class"/>
+                                    <field name="afs"/>
+                                    <field name="suggested_type" optional="hide"/>
+                                    <field name="account_type"/>
+                                    <field name="reconcile"/>
+                                    <field name="balance" sum="TB"/>
+                                    <field name="reason"/>
+                                    <field name="action"/>
+                                    <button name="action_accept" type="object"
+                                            icon="fa-check" title="Accept"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Entries" name="entries">
+                            <field name="entry_ids">
+                                <list decoration-danger="status == 'changed'"
+                                      decoration-muted="status == 'existing'"
+                                      decoration-warning="not balanced">
+                                    <field name="status"/>
+                                    <field name="date"/>
+                                    <field name="narration"/>
+                                    <field name="bank_codes"/>
+                                    <field name="journal_id"/>
+                                    <field name="line_count"/>
+                                    <field name="matched_lines" optional="hide"/>
+                                    <field name="total" sum="Net"/>
+                                    <field name="balanced"/>
+                                    <field name="first_row" optional="hide"/>
+                                    <field name="move_id"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Report" name="log">
+                            <field name="log" widget="text" readonly="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_seq_gl_import_list" model="ir.ui.view">
+        <field name="name">seq.gl.import.list</field>
+        <field name="model">seq.gl.import</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="create_date"/>
+                <field name="name"/>
+                <field name="filename"/>
+                <field name="entry_new"/>
+                <field name="entry_existing"/>
+                <field name="entry_changed"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_seq_gl_import" model="ir.actions.act_window">
+        <field name="name">Import Accounts Workbook</field>
+        <field name="res_model">seq.gl.import</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Import the accountant's workbook</p>
+            <p>Attach the financial-accounts file as issued. The TB sheet
+               becomes the chart of accounts; the GL sheet becomes journal
+               entries, grouped exactly as the accountant grouped them.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_seq_gl_import"
+              name="Import Accounts Workbook"
+              parent="account.menu_finance_entries_actions"
+              action="action_seq_gl_import"
+              sequence="90"/>
+
+</odoo>

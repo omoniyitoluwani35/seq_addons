@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+
+        <!-- ============================================================
+             ACCOUNT CLASS -> Odoo account type.
+             These eleven are every class the September 2026 workbook uses.
+             They agree with the AFS column on all 96 accounts, so the
+             cross-check in the importer fires only when something is
+             genuinely wrong.
+             ============================================================ -->
+
+        <record id="class_revenue" model="seq.gl.class.map">
+            <field name="account_class">Revenue</field>
+            <field name="account_type">income</field>
+        </record>
+        <record id="class_other_income" model="seq.gl.class.map">
+            <field name="account_class">Other Income</field>
+            <field name="account_type">income_other</field>
+        </record>
+        <record id="class_other_expense" model="seq.gl.class.map">
+            <field name="account_class">Other Expense</field>
+            <field name="account_type">expense</field>
+            <field name="note">Covers 45 accounts, including direct costs and
+                depreciation. The per-account map separates those.</field>
+        </record>
+        <record id="class_cash" model="seq.gl.class.map">
+            <field name="account_class">Cash and Cash Equivalents</field>
+            <field name="account_type">asset_cash</field>
+        </record>
+        <record id="class_ppe" model="seq.gl.class.map">
+            <field name="account_class">Property, Plant and Equipment</field>
+            <field name="account_type">asset_fixed</field>
+        </record>
+        <record id="class_intangible" model="seq.gl.class.map">
+            <!-- The workbook's own spelling. Matching is exact, so keep it. -->
+            <field name="account_class">Intagible Asset</field>
+            <field name="account_type">asset_fixed</field>
+        </record>
+        <record id="class_receivable" model="seq.gl.class.map">
+            <field name="account_class">Account Receivables</field>
+            <field name="account_type">asset_receivable</field>
+        </record>
+        <record id="class_other_current_asset" model="seq.gl.class.map">
+            <field name="account_class">Other Current Asset</field>
+            <field name="account_type">asset_current</field>
+        </record>
+        <record id="class_other_current_liability" model="seq.gl.class.map">
+            <field name="account_class">Other Current Liability</field>
+            <field name="account_type">liability_current</field>
+        </record>
+        <record id="class_equity" model="seq.gl.class.map">
+            <field name="account_class">Equity</field>
+            <field name="account_type">equity</field>
+        </record>
+        <record id="class_retained" model="seq.gl.class.map">
+            <field name="account_class">Retained Earnings</field>
+            <field name="account_type">equity</field>
+            <field name="note">Brought-forward reserves. Not Current Year
+                Earnings, which Odoo computes itself.</field>
+        </record>
+
+        <!-- ============================================================
+             Per-account decisions the class column cannot express.
+             ============================================================ -->
+
+        <!-- Codes Odoo rejects. The workbook writes sub-accounts as
+             6550-010; these four are the ones in use. Anything else
+             hyphenated reaches the accountant rather than being guessed. -->
+        <record id="code_65501" model="seq.gl.account.map">
+            <field name="code">6550-010</field>
+            <field name="code_override">65501</field>
+            <field name="account_type">asset_fixed</field>
+            <field name="note">Accumulated depreciation, computer software.</field>
+        </record>
+        <record id="code_66001" model="seq.gl.account.map">
+            <field name="code">6600-010</field>
+            <field name="code_override">66001</field>
+            <field name="account_type">asset_fixed</field>
+            <field name="note">Accumulated depreciation, plant and machinery.</field>
+        </record>
+        <record id="code_66551" model="seq.gl.account.map">
+            <field name="code">6655-010</field>
+            <field name="code_override">66551</field>
+            <field name="account_type">asset_fixed</field>
+            <field name="note">Accumulated depreciation, office equipment.</field>
+        </record>
+        <record id="code_69501" model="seq.gl.account.map">
+            <field name="code">6950-010</field>
+            <field name="code_override">69501</field>
+            <field name="account_type">asset_fixed</field>
+            <field name="note">Accumulated depreciation, furniture and fittings.</field>
+        </record>
+
+        <!-- Direct cost. Without this the gross profit line is meaningless:
+             Ali Baba's cost of sales is 83% of its costs and would sit in
+             operating expenses. -->
+        <record id="code_3202" model="seq.gl.account.map">
+            <field name="code">3202</field>
+            <field name="account_type">expense_direct_cost</field>
+            <field name="note">Ali Baba cost of sales.</field>
+        </record>
+
+        <!-- Depreciation. Four accounts, not two: 4380 and 4395 are dormant
+             today, so the first posting to either would otherwise land in
+             operating expenses with nobody noticing. -->
+        <record id="code_4370" model="seq.gl.account.map">
+            <field name="code">4370</field>
+            <field name="account_type">expense_depreciation</field>
+        </record>
+        <record id="code_4380" model="seq.gl.account.map">
+            <field name="code">4380</field>
+            <field name="account_type">expense_depreciation</field>
+            <field name="note">Dormant. Seeded so it is right from its first posting.</field>
+        </record>
+        <record id="code_4390" model="seq.gl.account.map">
+            <field name="code">4390</field>
+            <field name="account_type">expense_depreciation</field>
+        </record>
+        <record id="code_4395" model="seq.gl.account.map">
+            <field name="code">4395</field>
+            <field name="account_type">expense_depreciation</field>
+            <field name="note">Dormant. Seeded so it is right from its first posting.</field>
+        </record>
+
+        <!-- Banks need reconciliation switched on. -->
+        <record id="code_8400" model="seq.gl.account.map">
+            <field name="code">8400</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="code_8410" model="seq.gl.account.map">
+            <field name="code">8410</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="code_8420" model="seq.gl.account.map">
+            <field name="code">8420</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="code_8430" model="seq.gl.account.map">
+            <field name="code">8430</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="code_8435" model="seq.gl.account.map">
+            <field name="code">8435</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="code_8436" model="seq.gl.account.map">
+            <field name="code">8436</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="code_8440" model="seq.gl.account.map">
+            <field name="code">8440</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+        <record id="code_8445" model="seq.gl.account.map">
+            <field name="code">8445</field>
+            <field name="account_type">asset_cash</field>
+            <field name="reconcile" eval="True"/>
+        </record>
+
+        <!-- Deliberately NOT seeded, so it reaches the accountant:
+             9453 Account Payables. The workbook files it as Other Current
+             Liability, which is defensible, but typing it as Payable is what
+             lets it reconcile. That is the accountant's call, not ours. -->
+
+    </data>
+</odoo>

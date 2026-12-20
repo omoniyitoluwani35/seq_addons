@@ -1,0 +1,392 @@
+import base64
+import hashlib
+import io
+import logging
+
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
+
+from . import seq_gl_parser as parser
+
+_logger = logging.getLogger(__name__)
+
+
+class SeqGlImport(models.Model):
+    _name = "seq.gl.import"
+    _description = "GL Import"
+    _order = "create_date desc"
+    _inherit = ["mail.thread"]
+
+    name = fields.Char(required=True, default="New import", tracking=True)
+    file = fields.Binary("Workbook", required=True, attachment=True)
+    filename = fields.Char()
+    file_hash = fields.Char(readonly=True, index=True)
+
+    state = fields.Selection([
+        ("draft", "Draft"),
+        ("parsed", "Parsed"),
+        ("mapped", "Accounts agreed"),
+        ("checked", "Checked"),
+        ("done", "Imported"),
+    ], default="draft", required=True, readonly=True, tracking=True)
+
+    account_ids = fields.One2many("seq.gl.import.account", "import_id")
+    entry_ids = fields.One2many("seq.gl.import.entry", "import_id")
+    line_ids = fields.One2many("seq.gl.import.line", "import_id")
+
+    decide_count = fields.Integer(compute="_compute_counts")
+    entry_new = fields.Integer(compute="_compute_counts")
+    entry_existing = fields.Integer(compute="_compute_counts")
+    entry_changed = fields.Integer(compute="_compute_counts")
+    log = fields.Text(readonly=True)
+
+    general_journal_id = fields.Many2one(
+        "account.journal",
+        domain="[('type','=','general')]",
+        help="Where entries touching more than one bank, or none, are posted. "
+             "They are never split: the workbook groups by narration, and one "
+             "entry can collect receipts across several banks for a single sale.",
+    )
+
+    @api.depends("account_ids.state", "entry_ids.status")
+    def _compute_counts(self):
+        for rec in self:
+            rec.decide_count = len(rec.account_ids.filtered(
+                lambda a: a.state == "decide"))
+            rec.entry_new = len(rec.entry_ids.filtered(
+                lambda e: e.status == "new"))
+            rec.entry_existing = len(rec.entry_ids.filtered(
+                lambda e: e.status == "existing"))
+            rec.entry_changed = len(rec.entry_ids.filtered(
+                lambda e: e.status == "changed"))
+
+    # ------------------------------------------------------------------ parse
+
+    def _workbook(self):
+        try:
+            from openpyxl import load_workbook
+        except ImportError as exc:
+            raise UserError(_("openpyxl is not available on this server.")) from exc
+        raw = base64.b64decode(self.file or b"")
+        if not raw:
+            raise UserError(_("Attach the workbook first."))
+        return load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
+
+    def action_parse(self):
+        self.ensure_one()
+        raw = base64.b64decode(self.file)
+        self.file_hash = hashlib.sha256(raw).hexdigest()
+        book = self._workbook()
+        for sheet in ("TB", "GL"):
+            if sheet not in book.sheetnames:
+                raise UserError(_(
+                    "The workbook has no '%s' sheet. Found: %s",
+                    sheet, ", ".join(book.sheetnames)))
+
+        self.account_ids.unlink()
+        self.entry_ids.unlink()
+
+        self._stage_accounts(list(parser.parse_tb(book["TB"])))
+        self._stage_entries(
+            parser.add_fingerprints(list(parser.parse_gl(book["GL"]))))
+
+        self.state = "parsed"
+        self._relog()
+        return True
+
+    def _stage_accounts(self, rows):
+        classes = {
+            m.account_class.strip().lower(): m
+            for m in self.env["seq.gl.class.map"].search([])
+        }
+        overrides = {
+            m.code.strip(): m
+            for m in self.env["seq.gl.account.map"].search([])
+        }
+        Account = self.env["account.account"]
+        values = []
+
+        for row in rows:
+            override = overrides.get(row["raw_code"]) or overrides.get(row["code"])
+            code = (override.code_override if override and override.code_override
+                    else row["code"])
+
+            mapping = classes.get(row["account_class"].strip().lower())
+            suggested = mapping.account_type if mapping else False
+            chosen = (override.account_type if override and override.account_type
+                      else suggested)
+
+            reasons = []
+            if not mapping:
+                reasons.append(_("account class '%s' is not mapped",
+                                 row["account_class"]))
+            if parser.needs_code_rewrite(row["raw_code"]) and not (
+                    override and override.code_override):
+                reasons.append(_("code needs rewriting for Odoo"))
+            if chosen and row["afs"] in ("SOPL", "SOFP"):
+                is_pl = chosen in parser.PL_TYPES
+                if is_pl != (row["afs"] == "SOPL"):
+                    reasons.append(_(
+                        "AFS says %s but the type is %s", row["afs"], chosen))
+            hint = parser.name_hint(row["name"], row["afs"])
+            if hint and chosen in ("expense", "liability_current", "asset_current"):
+                reasons.append(_("name suggests %s", hint))
+
+            settled_by_override = bool(override and override.account_type)
+            if reasons:
+                state = "decide"
+            elif settled_by_override:
+                state = "settled"
+            else:
+                state = "confirm"
+
+            existing = Account.search([("code", "=", code)], limit=1)
+            if existing:
+                action = "skip" if (
+                    existing.account_type == chosen
+                    and existing.name == row["name"]) else "update"
+            else:
+                action = "create"
+
+            values.append({
+                "import_id": self.id,
+                "raw_code": row["raw_code"],
+                "code": code,
+                "name": row["name"],
+                "account_class": row["account_class"],
+                "afs": row["afs"],
+                "balance": row["balance"],
+                "note_heading": row["note_heading"],
+                "statement_heading": row["statement_heading"],
+                "suggested_type": suggested or "",
+                "account_type": chosen,
+                "reconcile": override.reconcile if override else False,
+                "state": state,
+                "reason": "; ".join(reasons),
+                "account_id": existing.id if existing else False,
+                "action": action,
+            })
+        self.env["seq.gl.import.account"].create(values)
+
+    def _stage_entries(self, entries):
+        posted = set(self.env["account.move.line"].search([
+            ("seq_gl_fingerprint", "!=", False),
+        ]).mapped("seq_gl_fingerprint"))
+
+        Entry = self.env["seq.gl.import.entry"]
+        for entry in entries:
+            lines = entry["lines"]
+            dates = [l["date"] for l in lines if l["date"]]
+            banks = sorted({l["code"] for l in lines if l["code"].startswith("84")})
+            matched = sum(1 for l in lines if l["fingerprint"] in posted)
+            if matched == 0:
+                status = "new"
+            elif matched == len(lines):
+                status = "existing"
+            else:
+                status = "changed"
+
+            record = Entry.create({
+                "import_id": self.id,
+                "narration": entry["narration"] or _("(no narration)"),
+                "date": max(dates) if dates else False,
+                "first_row": entry["first_row"],
+                "last_row": entry["last_row"],
+                "line_count": len(lines),
+                "total": round(sum(l["amount"] for l in lines), 2),
+                "balanced": abs(round(sum(l["amount"] for l in lines), 2)) < 0.005,
+                "bank_codes": ", ".join(banks),
+                "status": status,
+                "matched_lines": matched,
+            })
+            self.env["seq.gl.import.line"].create([{
+                "entry_id": record.id,
+                "sheet_row": l["row"],
+                "date": l["date"],
+                "code": l["code"],
+                "name": l["name"],
+                "amount": l["amount"],
+                "workbook_ref": l["ref"],
+                "fingerprint": l["fingerprint"],
+                "already_posted": l["fingerprint"] in posted,
+            } for l in lines])
+
+    # --------------------------------------------------------------- accounts
+
+    def action_accept_confirmable(self):
+        """Accept every account that only needed confirming."""
+        self.ensure_one()
+        rows = self.account_ids.filtered(lambda a: a.state == "confirm")
+        rows.action_accept()
+        self._relog()
+        return True
+
+    def action_apply_accounts(self):
+        """Create or update the chart from the agreed rows."""
+        self.ensure_one()
+        if self.decide_count:
+            raise UserError(_(
+                "%s account(s) still need a decision. Nothing is imported "
+                "while any account could land in the wrong place.",
+                self.decide_count))
+
+        Account = self.env["account.account"]
+        created = updated = 0
+        for row in self.account_ids:
+            if not row.account_type:
+                raise UserError(_("Account %s has no type.", row.code))
+            vals = {
+                "code": row.code,
+                "name": row.name,
+                "account_type": row.account_type,
+                "reconcile": row.reconcile,
+            }
+            account = row.account_id or Account.search(
+                [("code", "=", row.code)], limit=1)
+            if account:
+                account.write(vals)
+                updated += 1
+            else:
+                account = Account.create(vals)
+                created += 1
+            row.account_id = account
+
+        self._link_lines_to_accounts()
+        self.state = "mapped"
+        self._relog(_("Chart applied: %s created, %s updated.", created, updated))
+        return True
+
+    def _link_lines_to_accounts(self):
+        by_code = {a.code: a.account_id for a in self.account_ids if a.account_id}
+        missing = set()
+        for line in self.line_ids:
+            account = by_code.get(line.code)
+            if account:
+                line.account_id = account
+            else:
+                missing.add(line.code)
+        if missing:
+            raise UserError(_(
+                "These codes appear in the GL sheet but not in the TB sheet, "
+                "so they have no type and cannot be posted: %s",
+                ", ".join(sorted(missing))))
+
+    # ---------------------------------------------------------------- checks
+
+    def action_check(self):
+        """The gate. Every check blocks."""
+        self.ensure_one()
+        problems = []
+
+        tb_total = round(sum(self.account_ids.mapped("balance")), 2)
+        if abs(tb_total) > 0.01:
+            problems.append(_("The TB does not net to zero (%.2f).", tb_total))
+
+        unbalanced = self.entry_ids.filtered(lambda e: not e.balanced)
+        if unbalanced:
+            problems.append(_(
+                "%s entries do not net to zero, first at sheet row %s.",
+                len(unbalanced), unbalanced[0].first_row))
+
+        unlinked = self.line_ids.filtered(lambda l: not l.account_id)
+        if unlinked:
+            problems.append(_("%s GL lines have no account.", len(unlinked)))
+
+        # The proof: movement per account must equal that account's TB balance.
+        movement = {}
+        for line in self.line_ids:
+            movement[line.code] = round(
+                movement.get(line.code, 0.0) + line.amount, 2)
+        drifted = []
+        for row in self.account_ids:
+            if abs(round(movement.get(row.code, 0.0) - row.balance, 2)) > 0.01:
+                drifted.append("%s (GL %.2f vs TB %.2f)" % (
+                    row.code, movement.get(row.code, 0.0), row.balance))
+        if drifted:
+            problems.append(_(
+                "%s account(s) where the GL movement does not equal the TB "
+                "balance: %s", len(drifted), "; ".join(drifted[:8])))
+
+        if not self.general_journal_id:
+            problems.append(_("Set the general journal first."))
+
+        if problems:
+            self._relog("\n".join("FAILED: " + p for p in problems))
+            raise UserError("\n\n".join(problems))
+
+        self._assign_journals()
+        self.state = "checked"
+        self._relog(_("All checks passed. %s entries ready.", self.entry_new))
+        return True
+
+    def _assign_journals(self):
+        """One bank -> that bank's journal. Anything else -> the general one.
+
+        Entries are never split. The workbook groups by narration, so an entry
+        touching four banks is one sale collected four ways, not four entries.
+        """
+        Journal = self.env["account.journal"]
+        cache = {}
+        for entry in self.entry_ids:
+            codes = [c.strip() for c in (entry.bank_codes or "").split(",") if c.strip()]
+            journal = False
+            if len(codes) == 1:
+                code = codes[0]
+                if code not in cache:
+                    cache[code] = Journal.search([
+                        ("type", "=", "bank"),
+                        ("default_account_id.code", "=", code),
+                    ], limit=1)
+                journal = cache[code]
+            entry.journal_id = journal or self.general_journal_id
+
+    # ---------------------------------------------------------------- create
+
+    def action_create_entries(self):
+        """Create the new entries, in draft. Skips what is already there."""
+        self.ensure_one()
+        if self.state != "checked":
+            raise UserError(_("Run the checks first."))
+
+        Move = self.env["account.move"]
+        created = 0
+        for entry in self.entry_ids.filtered(lambda e: e.status == "new"):
+            move = Move.create({
+                "move_type": "entry",
+                "journal_id": entry.journal_id.id,
+                "date": entry.date,
+                "ref": entry.narration[:200],
+                "narration": _("Imported from %s, sheet rows %s-%s",
+                               self.filename or "workbook",
+                               entry.first_row, entry.last_row),
+                "line_ids": [(0, 0, {
+                    "account_id": line.account_id.id,
+                    "name": (line.name or entry.narration)[:200],
+                    "debit": line.debit,
+                    "credit": line.credit,
+                    "seq_gl_fingerprint": line.fingerprint,
+                }) for line in entry.line_ids],
+            })
+            entry.move_id = move
+            created += 1
+
+        self.state = "done"
+        self._relog(_(
+            "Created %s entries. Skipped %s already imported. %s changed "
+            "upstream and were left alone.",
+            created, self.entry_existing, self.entry_changed))
+        return True
+
+    # ------------------------------------------------------------------- log
+
+    def _relog(self, extra=None):
+        parts = [
+            _("Accounts: %s (%s need a decision)",
+              len(self.account_ids), self.decide_count),
+            _("Entries: %s new, %s already imported, %s changed upstream",
+              self.entry_new, self.entry_existing, self.entry_changed),
+            _("Lines: %s", len(self.line_ids)),
+        ]
+        if extra:
+            parts.append(extra)
+        self.log = "\n".join(parts)
