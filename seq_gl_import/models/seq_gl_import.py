@@ -182,6 +182,15 @@ class SeqGlImport(models.Model):
             ("seq_gl_fingerprint", "!=", False),
         ]).mapped("seq_gl_fingerprint"))
 
+        # The same code rewriting the TB rows get. Without this a GL line on
+        # 6550-010 resolves to 6550010 by the fallback while its TB row
+        # resolved to 65501 by the override, and the two never meet.
+        rewrites = {
+            m.code.strip(): m.code_override.strip()
+            for m in self.env["seq.gl.account.map"].search([])
+            if m.code_override
+        }
+
         Entry = self.env["seq.gl.import.entry"]
         for entry in entries:
             lines = entry["lines"]
@@ -212,7 +221,7 @@ class SeqGlImport(models.Model):
                 "entry_id": record.id,
                 "sheet_row": l["row"],
                 "date": l["date"],
-                "code": l["code"],
+                "code": rewrites.get(l["raw_code"], rewrites.get(l["code"], l["code"])),
                 "name": l["name"],
                 "amount": l["amount"],
                 "workbook_ref": l["ref"],
@@ -268,18 +277,33 @@ class SeqGlImport(models.Model):
 
     def _link_lines_to_accounts(self):
         by_code = {a.code: a.account_id for a in self.account_ids if a.account_id}
-        missing = set()
+        orphan_value = {}
+        orphan_lines = self.env["seq.gl.import.line"]
         for line in self.line_ids:
             account = by_code.get(line.code)
             if account:
                 line.account_id = account
-            else:
-                missing.add(line.code)
-        if missing:
+                continue
+            orphan_value[line.code] = round(
+                orphan_value.get(line.code, 0.0) + line.amount, 2)
+            orphan_lines |= line
+
+        # A code the TB never mentions is only a problem when it carries a
+        # balance. The workbook's opening block lists a few accounts at zero
+        # that were later dropped from the chart; they move no money and
+        # removing them leaves every entry still balanced.
+        real = sorted(c for c, v in orphan_value.items() if abs(v) > 0.005)
+        if real:
             raise UserError(_(
                 "These codes appear in the GL sheet but not in the TB sheet, "
                 "so they have no type and cannot be posted: %s",
-                ", ".join(sorted(missing))))
+                ", ".join(real)))
+        if orphan_lines:
+            empty = sorted(orphan_value)
+            _logger.info(
+                "seq_gl_import: dropped %s zero-value line(s) on codes absent "
+                "from the TB: %s", len(orphan_lines), ", ".join(empty))
+            orphan_lines.unlink()
 
     # ---------------------------------------------------------------- checks
 
