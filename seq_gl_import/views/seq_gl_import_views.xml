@@ -71,7 +71,8 @@
                                     <field name="afs"/>
                                     <field name="suggested_type" optional="hide"/>
                                     <field name="account_type"/>
-                                    <field name="reconcile"/>
+                                    <field name="reconcile"
+                                           readonly="account_type in ['asset_receivable','liability_payable']"/>
                                     <field name="balance" sum="TB"/>
                                     <field name="reason"/>
                                     <field name="action"/>

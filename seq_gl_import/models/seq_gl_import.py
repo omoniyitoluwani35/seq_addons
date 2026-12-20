@@ -10,6 +10,10 @@ from . import seq_gl_parser as parser
 
 _logger = logging.getLogger(__name__)
 
+# Odoo raises "You cannot have a receivable/payable account that is not
+# reconcilable", so these two types always get it, whatever the mapping says.
+RECONCILE_REQUIRED = ("asset_receivable", "liability_payable")
+
 
 class SeqGlImport(models.Model):
     _name = "seq.gl.import"
@@ -160,7 +164,12 @@ class SeqGlImport(models.Model):
                 "statement_heading": row["statement_heading"],
                 "suggested_type": suggested or "",
                 "account_type": chosen,
-                "reconcile": override.reconcile if override else False,
+                "reconcile": bool(
+                    (override.reconcile if override else False)
+                    # Odoo refuses a receivable or payable account that
+                    # cannot reconcile, so this is forced rather than asked.
+                    or chosen in RECONCILE_REQUIRED
+                ),
                 "state": state,
                 "reason": "; ".join(reasons),
                 "account_id": existing.id if existing else False,
@@ -239,7 +248,8 @@ class SeqGlImport(models.Model):
                 "code": row.code,
                 "name": row.name,
                 "account_type": row.account_type,
-                "reconcile": row.reconcile,
+                "reconcile": bool(
+                    row.reconcile or row.account_type in RECONCILE_REQUIRED),
             }
             account = row.account_id or Account.search(
                 [("code", "=", row.code)], limit=1)
