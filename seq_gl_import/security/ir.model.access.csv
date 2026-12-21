@@ -7,3 +7,8 @@ access_seq_gl_class_map,seq.gl.class.map,model_seq_gl_class_map,account.group_ac
 access_seq_gl_account_map,seq.gl.account.map,model_seq_gl_account_map,account.group_account_manager,1,1,1,1
 access_seq_gl_class_map_user,seq.gl.class.map read,model_seq_gl_class_map,account.group_account_readonly,1,0,0,0
 access_seq_gl_account_map_user,seq.gl.account.map read,model_seq_gl_account_map,account.group_account_readonly,1,0,0,0
+access_seq_gl_import_asset,seq.gl.import.asset,model_seq_gl_import_asset,account.group_account_manager,1,1,1,1
+access_seq_gl_asset_category,seq.gl.asset.category,model_seq_gl_asset_category,account.group_account_manager,1,1,1,1
+access_seq_gl_asset_location,seq.gl.asset.location,model_seq_gl_asset_location,account.group_account_manager,1,1,1,1
+access_seq_gl_asset_category_user,seq.gl.asset.category read,model_seq_gl_asset_category,account.group_account_readonly,1,0,0,0
+access_seq_gl_asset_location_user,seq.gl.asset.location read,model_seq_gl_asset_location,account.group_account_readonly,1,0,0,0

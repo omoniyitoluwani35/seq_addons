@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+
+    <!--
+        The four register categories and the accounts each posts to. All four
+        triplets exist in the trial balance, including the two the register
+        leaves empty, so nothing has to be invented here.
+
+        Accumulated depreciation codes are the rewritten ones (66001, not
+        6600-010): by the time assets are created the chart has been built
+        through seq.gl.account.map.
+    -->
+
+    <record id="asset_cat_plant" model="seq.gl.asset.category">
+        <field name="code">plant</field>
+        <field name="name">PLANT AND MACHINERY</field>
+        <field name="asset_code">6600</field>
+        <field name="depreciation_code">66001</field>
+        <field name="expense_code">4390</field>
+        <field name="rate">20.0</field>
+        <field name="method_number">60</field>
+        <field name="note">Eight assets, all at Jacob's Bay.</field>
+    </record>
+
+    <record id="asset_cat_ffe" model="seq.gl.asset.category">
+        <field name="code">ffe</field>
+        <field name="name">FURNITURES, FITTINGS &amp; EQUIPMENT</field>
+        <field name="asset_code">6950</field>
+        <field name="depreciation_code">69501</field>
+        <field name="expense_code">4370</field>
+        <field name="rate">20.0</field>
+        <field name="method_number">60</field>
+    </record>
+
+    <record id="asset_cat_software" model="seq.gl.asset.category">
+        <field name="code">software</field>
+        <field name="name">COMPUTER SOFTWARE</field>
+        <field name="asset_code">6550</field>
+        <field name="depreciation_code">65501</field>
+        <field name="expense_code">4395</field>
+        <field name="rate">20.0</field>
+        <field name="method_number">60</field>
+        <field name="intangible" eval="True"/>
+        <field name="note">Reported under Intangible Assets, Note 23, not PPE. Nothing has been amortised since January 2025.</field>
+    </record>
+
+    <record id="asset_cat_office" model="seq.gl.asset.category">
+        <field name="code">office_equipment</field>
+        <field name="name">OFFICE EQUIPMENT</field>
+        <field name="asset_code">6655</field>
+        <field name="depreciation_code">66551</field>
+        <field name="expense_code">4380</field>
+        <field name="rate">20.0</field>
+        <field name="method_number">60</field>
+        <field name="note">Category is present in the register but carries no assets.</field>
+    </record>
+
+    <!--
+        Location to project. This column is the only place the workbook says
+        which property an asset belongs to, and it splits the annual charge
+        exactly: 9,069,517 Jacobs Bay, 614,250 Arusha, 198,300 Ali Baba,
+        577,500 unallocated, totalling the 10,459,567 of Note 13.
+
+        Both spellings of Jacob's Bay appear in the register.
+    -->
+
+    <record id="asset_loc_office" model="seq.gl.asset.location">
+        <field name="location">Office</field>
+        <field name="note">Head office. Belongs to no single project, so it is left untagged.</field>
+    </record>
+
+    <record id="asset_loc_arusha" model="seq.gl.asset.location">
+        <field name="location">Arusha AirBNB</field>
+        <field name="project_name">Arusha</field>
+    </record>
+
+    <record id="asset_loc_alibaba" model="seq.gl.asset.location">
+        <field name="location">Ali Baba AirBNB</field>
+        <field name="project_name">Ali Baba</field>
+    </record>
+
+    <record id="asset_loc_jacobs" model="seq.gl.asset.location">
+        <field name="location">Jacob's Bay</field>
+        <field name="project_name">Jacobs Bay</field>
+    </record>
+
+    <record id="asset_loc_jacob_bay" model="seq.gl.asset.location">
+        <field name="location">Jacob Bay</field>
+        <field name="project_name">Jacobs Bay</field>
+        <field name="note">Same place as Jacob's Bay; the register spells it both ways.</field>
+    </record>
+
+</odoo>

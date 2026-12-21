@@ -102,6 +102,42 @@
                                 </list>
                             </field>
                         </page>
+                        <page string="Assets" name="assets"
+                              invisible="not asset_ids">
+                            <div class="alert alert-warning" role="alert"
+                                 invisible="not asset_flagged">
+                                <field name="asset_flagged" class="oe_inline"/>
+                                asset(s) are charged for a different number of
+                                months than the category rate implies. The
+                                register is hand-calculated, so these are worth
+                                reviewing before the assets are confirmed.
+                            </div>
+                            <button name="action_create_assets" type="object"
+                                    string="Create assets" class="btn-primary"
+                                    invisible="not asset_new or state not in ['checked','done']"/>
+                            <field name="asset_ids" nolabel="1" readonly="1">
+                                <list decoration-warning="not consistent"
+                                      decoration-muted="status == 'existing'">
+                                    <field name="name"/>
+                                    <field name="category"/>
+                                    <field name="location"/>
+                                    <field name="analytic_account_id"/>
+                                    <field name="acquisition_date"/>
+                                    <field name="original_value" sum="Cost"/>
+                                    <field name="accumulated" sum="Accumulated"/>
+                                    <field name="annual_charge" sum="Annual"/>
+                                    <field name="book_value" sum="Net book value"/>
+                                    <field name="months_charged" string="Months"/>
+                                    <field name="months_expected" string="Expected"/>
+                                    <field name="variance" sum="Variance"/>
+                                    <field name="consistent" column_invisible="1"/>
+                                    <field name="status"/>
+                                    <field name="asset_id" optional="hide"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="note" optional="show"/>
+                                </list>
+                            </field>
+                        </page>
                         <page string="Report" name="log">
                             <field name="log" widget="text" readonly="1"/>
                         </page>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_seq_gl_asset_category_list" model="ir.ui.view">
+        <field name="name">seq.gl.asset.category.list</field>
+        <field name="model">seq.gl.asset.category</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="code"/>
+                <field name="name"/>
+                <field name="asset_code"/>
+                <field name="depreciation_code"/>
+                <field name="expense_code"/>
+                <field name="rate"/>
+                <field name="method_number"/>
+                <field name="intangible"/>
+                <field name="note" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_seq_gl_asset_category" model="ir.actions.act_window">
+        <field name="name">Asset Categories</field>
+        <field name="res_model">seq.gl.asset.category</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Map each register category to its accounts</p>
+            <p>The register groups assets into four categories. Each needs the
+               account that holds it at cost, the accumulated depreciation
+               account, and the depreciation expense account.</p>
+        </field>
+    </record>
+
+    <record id="view_seq_gl_asset_location_list" model="ir.ui.view">
+        <field name="name">seq.gl.asset.location.list</field>
+        <field name="model">seq.gl.asset.location</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="location"/>
+                <field name="project_name"/>
+                <field name="note" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_seq_gl_asset_location" model="ir.actions.act_window">
+        <field name="name">Asset Locations</field>
+        <field name="res_model">seq.gl.asset.location</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Map each location to a project</p>
+            <p>The register's Location column is the only place the workbook
+               says which property an asset belongs to. Leave the project empty
+               for assets that belong to no single one.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_seq_gl_asset_category" name="Asset Categories"
+              parent="menu_seq_gl_maps" action="action_seq_gl_asset_category" sequence="30"/>
+    <menuitem id="menu_seq_gl_asset_location" name="Asset Locations"
+              parent="menu_seq_gl_maps" action="action_seq_gl_asset_location" sequence="40"/>
+
+</odoo>

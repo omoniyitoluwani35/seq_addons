@@ -135,6 +135,109 @@ def name_hint(name, afs=""):
     return ""
 
 
+# --- FAR (Fixed Assets Register) -------------------------------------------
+#
+# The register reconciles to the ledger on every total: cost to 6600+6950+6550,
+# accumulated depreciation to 6600-010+6950-010, the annual charge to Note 13
+# and to the 4370/4390 GL lines. It does NOT reconcile line by line: two of its
+# rows each merge two purchases made eighteen days apart, and the three August
+# 2025 items reach the GL as one undated brought-forward figure. So the
+# register, not the GL, is what the assets are built from.
+#
+# One rule explains ten of its fifteen rows to the kobo: FAR_RATE a year,
+# charged monthly, from the month of purchase through FAR_CUTOFF. The other
+# five are hand-calculated and do not follow it, so every row carries the
+# months it was actually charged and the months the rule expects, and the
+# wizard shows the difference rather than quietly adopting it.
+
+FAR_RATE = 0.20
+FAR_CUTOFF = date(2026, 9, 30)
+
+FAR_CATEGORIES = (
+    (re.compile(r"OFFICE\s+EQUIPMENT", re.I), "office_equipment"),
+    (re.compile(r"FURNITURE", re.I), "ffe"),
+    (re.compile(r"PLANT\s+AND\s+MACHINERY", re.I), "plant"),
+    (re.compile(r"COMPUTER\s+SOFTWARE", re.I), "software"),
+)
+FAR_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
+FAR_SKIP = re.compile(r"^(total|grand total|s/n|ref\.?\s*no)", re.I)
+
+
+def far_category(text):
+    for rx, slug in FAR_CATEGORIES:
+        if rx.search(text or ""):
+            return slug
+    return None
+
+
+def far_months_charged(cost, annual, rate=FAR_RATE):
+    """How many months of charge the figure in the sheet actually represents."""
+    if not cost or not rate:
+        return 0.0
+    return round(annual / (cost * rate / 12.0), 4)
+
+
+def far_months_expected(purchase, cutoff=FAR_CUTOFF):
+    """Months the rule expects: month of purchase through the cutoff month."""
+    if not purchase:
+        return 0
+    if purchase.year < cutoff.year:
+        return cutoff.month
+    if purchase.year > cutoff.year:
+        return 0
+    return max(0, cutoff.month - purchase.month + 1)
+
+
+def parse_far(sheet, rate=FAR_RATE, cutoff=FAR_CUTOFF):
+    """Yield one dict per asset in the FIXED ASSETS REGISTER sheet.
+
+    Rows carry a variable number of leading text cells - most have Location
+    and Description, the software row has only a Description - so the date of
+    purchase is used as the anchor and the text read backwards from it.
+    """
+    category = None
+    for row in sheet.iter_rows(values_only=True):
+        cells = list(row)
+        texts = [
+            _s(c) for c in cells[:6]
+            if isinstance(c, str) and _s(c) and "N=" not in c and not FAR_SKIP.match(_s(c))
+        ]
+        found = next((far_category(t) for t in texts if far_category(t)), None)
+        if found:
+            category = found
+            continue
+        if not category or not texts:
+            continue
+        hit = FAR_DATE.match(texts[-1])
+        if not hit:
+            continue
+        nums = [c for c in cells if isinstance(c, (int, float)) and not isinstance(c, bool)]
+        if len(nums) < 12:
+            continue
+        d, m, y = (int(x) for x in hit.groups())
+        purchase = date(y, m, d)
+        opening, additions, balance = nums[0], nums[1], nums[4]
+        open_acc, annual, accumulated, book = nums[5], nums[6], nums[7], nums[11]
+        cost = round(opening + additions, 2)
+        charged = far_months_charged(cost, annual, rate)
+        expected = far_months_expected(purchase, cutoff)
+        yield {
+            "category": category,
+            "location": texts[0] if len(texts) > 2 else "",
+            "name": texts[-2],
+            "acquisition_date": purchase,
+            "original_value": cost,
+            "opening_accumulated": round(open_acc, 2),
+            "annual_charge": round(annual, 2),
+            "accumulated": round(accumulated, 2),
+            "book_value": round(book, 2),
+            "months_charged": charged,
+            "months_expected": expected,
+            "consistent": abs(charged - expected) < 0.02,
+            "cost_agrees": abs(cost - balance) < 0.005,
+        }
+
+
 def parse_tb(sheet):
     """Yield one dict per account row of the TB sheet."""
     rows = list(sheet.iter_rows(values_only=True))

@@ -37,11 +37,14 @@ class SeqGlImport(models.Model):
     account_ids = fields.One2many("seq.gl.import.account", "import_id")
     entry_ids = fields.One2many("seq.gl.import.entry", "import_id")
     line_ids = fields.One2many("seq.gl.import.line", "import_id")
+    asset_ids = fields.One2many("seq.gl.import.asset", "import_id")
 
     decide_count = fields.Integer(compute="_compute_counts")
     entry_new = fields.Integer(compute="_compute_counts")
     entry_existing = fields.Integer(compute="_compute_counts")
     entry_changed = fields.Integer(compute="_compute_counts")
+    asset_new = fields.Integer(compute="_compute_counts")
+    asset_flagged = fields.Integer(compute="_compute_counts")
     log = fields.Text(readonly=True)
 
     opening_date = fields.Date(
@@ -59,7 +62,8 @@ class SeqGlImport(models.Model):
              "entry can collect receipts across several banks for a single sale.",
     )
 
-    @api.depends("account_ids.state", "entry_ids.status")
+    @api.depends("account_ids.state", "entry_ids.status",
+                 "asset_ids.status", "asset_ids.consistent")
     def _compute_counts(self):
         for rec in self:
             rec.decide_count = len(rec.account_ids.filtered(
@@ -70,6 +74,10 @@ class SeqGlImport(models.Model):
                 lambda e: e.status == "existing"))
             rec.entry_changed = len(rec.entry_ids.filtered(
                 lambda e: e.status == "changed"))
+            rec.asset_new = len(rec.asset_ids.filtered(
+                lambda a: a.status == "new"))
+            rec.asset_flagged = len(rec.asset_ids.filtered(
+                lambda a: not a.consistent))
 
     # ------------------------------------------------------------------ parse
 
@@ -96,14 +104,96 @@ class SeqGlImport(models.Model):
 
         self.account_ids.unlink()
         self.entry_ids.unlink()
+        self.asset_ids.unlink()
 
         self._stage_accounts(list(parser.parse_tb(book["TB"])))
         self._stage_entries(
             parser.add_fingerprints(list(parser.parse_gl(book["GL"]))))
 
+        # The register is optional: a workbook without it still imports.
+        if "FAR" in book.sheetnames:
+            self._stage_assets(list(parser.parse_far(book["FAR"])))
+
         self.state = "parsed"
         self._relog()
         return True
+
+    def _stage_assets(self, rows):
+        """Stage the register, resolving category and project by name.
+
+        Neither the accounts nor the analytic accounts need exist yet: they
+        are looked up again at creation, so the register can be reviewed
+        before the chart is built.
+        """
+        Asset = self.env["seq.gl.import.asset"]
+        cats = {c.code: c for c in self.env["seq.gl.asset.category"].search([])}
+        places = {
+            (m.location or "").strip().lower(): m
+            for m in self.env["seq.gl.asset.location"].search([])
+        }
+        existing = {
+            (a.name, a.acquisition_date, round(a.original_value, 2))
+            for a in self.env["account.asset"].search(
+                [("state", "!=", "model")])
+        } if "account.asset" in self.env else set()
+
+        for row in rows:
+            cat = cats.get(row["category"])
+            place = places.get((row["location"] or "").strip().lower())
+            project = self.env["account.analytic.account"]
+            if place and place.project_name:
+                project = project.search(
+                    [("name", "=", place.project_name)], limit=1)
+
+            notes = []
+            if not cat:
+                notes.append(_("No accounts mapped for category '%s'.",
+                               row["category"]))
+            if row["location"] and not place:
+                notes.append(_("Location '%s' is not mapped to a project.",
+                               row["location"]))
+            if place and place.project_name and not project:
+                notes.append(_("Analytic account '%s' does not exist yet.",
+                               place.project_name))
+            if not row["cost_agrees"]:
+                notes.append(_("Cost does not agree with the register's own "
+                               "balance column."))
+            if not row["consistent"]:
+                notes.append(_(
+                    "Charged %(got).2f months where the rule expects "
+                    "%(want)s.", got=row["months_charged"],
+                    want=row["months_expected"]))
+                # Odoo resumes from the depreciation declared as already
+                # taken. Where the register charged less than its own rule,
+                # confirming the asset posts the shortfall as catch-up - real
+                # entries the accountant has not recognised.
+                if row["months_charged"] < row["months_expected"]:
+                    notes.append(_(
+                        "Confirming it will post catch-up depreciation for "
+                        "the shortfall; leave it in draft until that is "
+                        "intended."))
+
+            key = (row["name"], row["acquisition_date"],
+                   round(row["original_value"], 2))
+            Asset.create({
+                "import_id": self.id,
+                "name": row["name"],
+                "category": row["category"],
+                "category_id": cat.id if cat else False,
+                "location": row["location"],
+                "analytic_account_id": project.id,
+                "acquisition_date": row["acquisition_date"],
+                "original_value": row["original_value"],
+                "opening_accumulated": row["opening_accumulated"],
+                "annual_charge": row["annual_charge"],
+                "accumulated": row["accumulated"],
+                "book_value": row["book_value"],
+                "months_charged": row["months_charged"],
+                "months_expected": row["months_expected"],
+                "consistent": row["consistent"],
+                "note": " ".join(notes)[:255],
+                "status": "existing" if key in existing else "new",
+            })
 
     def _stage_accounts(self, rows):
         classes = {
@@ -435,6 +525,98 @@ class SeqGlImport(models.Model):
             created, self.entry_existing, self.entry_changed))
         return True
 
+    # ---------------------------------------------------------------- assets
+
+    # The field that declares prior depreciation has been spelled both ways
+    # across versions, so it is resolved against the installed model rather
+    # than assumed.
+    _ALREADY_FIELDS = (
+        "already_depreciated_amount_import",
+        "already_depreciated_amount",
+    )
+
+    def action_create_assets(self):
+        """Create the register in Odoo, with its history already taken.
+
+        Nothing is posted: the GL sheet already carries every depreciation
+        entry, and each asset is created declaring that depreciation as
+        already taken, so Odoo computes only what is still to come. Assets
+        are left in draft for the accountant to confirm.
+        """
+        self.ensure_one()
+        if self.state not in ("checked", "done"):
+            raise UserError(_(
+                "Run the checks first, so the accounts the assets post to "
+                "exist."))
+        if "account.asset" not in self.env:
+            raise UserError(_(
+                "The Assets app is not installed, so there is nowhere to put "
+                "the register."))
+
+        Asset = self.env["account.asset"]
+        already = next(
+            (f for f in self._ALREADY_FIELDS if f in Asset._fields), None)
+        if not already:
+            raise UserError(_(
+                "This version of the Assets app has no field for depreciation "
+                "already taken, so importing the register would re-post "
+                "history that the GL sheet already contains. Fields "
+                "available: %s",
+                ", ".join(sorted(f for f in Asset._fields if "depreciat" in f))))
+
+        Account = self.env["account.account"]
+        todo = self.asset_ids.filtered(lambda a: a.status == "new")
+        missing = todo.filtered(lambda a: not a.category_id)
+        if missing:
+            raise UserError(_(
+                "These assets have no category mapping: %s",
+                ", ".join(missing.mapped("name"))))
+
+        cache = {}
+
+        def account(code):
+            if code not in cache:
+                found = Account.search([("code", "=", code)], limit=1)
+                if not found:
+                    raise UserError(_(
+                        "Account %s does not exist. Apply the accounts "
+                        "first.", code))
+                cache[code] = found
+            return cache[code]
+
+        created = 0
+        for stage in todo:
+            cat = stage.category_id
+            vals = {
+                "name": stage.name,
+                "original_value": stage.original_value,
+                "acquisition_date": stage.acquisition_date,
+                "account_asset_id": account(cat.asset_code).id,
+                "account_depreciation_id": account(cat.depreciation_code).id,
+                "account_depreciation_expense_id": account(cat.expense_code).id,
+                "journal_id": self.general_journal_id.id,
+                "method": "linear",
+                "method_number": cat.method_number,
+                "method_period": "1",
+                already: stage.accumulated,
+            }
+            if "prorata_computation_type" in Asset._fields:
+                vals["prorata_computation_type"] = "constant_periods"
+            if stage.analytic_account_id and "analytic_distribution" in Asset._fields:
+                vals["analytic_distribution"] = {
+                    str(stage.analytic_account_id.id): 100.0}
+            stage.asset_id = Asset.create(vals)
+            stage.status = "existing"
+            created += 1
+
+        self._relog(_(
+            "Created %(n)s assets, in draft, carrying %(acc)s of depreciation "
+            "already taken. %(flag)s need review before they are confirmed.",
+            n=created,
+            acc=f"{sum(todo.mapped('accumulated')):,.2f}",
+            flag=self.asset_flagged))
+        return True
+
     # ------------------------------------------------------------------- log
 
     def _relog(self, extra=None):
@@ -444,6 +626,8 @@ class SeqGlImport(models.Model):
             _("Entries: %s new, %s already imported, %s changed upstream",
               self.entry_new, self.entry_existing, self.entry_changed),
             _("Lines: %s", len(self.line_ids)),
+            _("Assets: %s to create, %s need review",
+              self.asset_new, self.asset_flagged),
         ]
         if extra:
             parts.append(extra)
