@@ -1,15 +1,23 @@
 """
 Sequoia — create the Project analytic plan and retro-tag the imported GL.
 
-    sudo -u odoo /opt/odoo19E/venv/bin/python3 /opt/odoo19E/odoo/odoo-bin shell \
-        -c /etc/odoo19E.conf -d seq_main --no-http < setup_analytic.py
+Not a standalone script: it needs Odoo's `env`, so it is fed to the shell
+on stdin rather than executed.  From /opt/odoo19E/seq_addons:
 
-DRY_RUN = True first.  Read the report, settle the 51 unallocated lines,
-then flip DRY_RUN = False and run again.  Re-runnable: it only ever touches
-lines that have no analytic distribution yet, so a second run is a no-op.
+    sudo -u odoo /opt/odoo19E/.venv/bin/python3 /opt/odoo19E/odoo-bin shell \
+        -c /etc/odoo/odoo.conf -d YOUR_DB --no-http < ops/setup_analytic.py
+
+Confirm those paths with `systemctl cat odoo | grep ExecStart` first, and
+`-d` with the db_name in /etc/odoo/odoo.conf.  Running it with `./` gives
+"Permission denied": it has no shebang and is not meant to be executed.
+
+DRY_RUN = True first.  Read the report, settle the unallocated lines, then
+flip DRY_RUN = False and run again.  Re-runnable: it only ever touches lines
+that have no analytic distribution yet, so a second run is a no-op.
 """
 
-DRY_RUN = False
+# True reports and writes nothing. Flip to False only after reading a dry run.
+DRY_RUN = True
 
 PLAN_NAME = "Project"
 
