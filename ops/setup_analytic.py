@@ -16,15 +16,26 @@ flip DRY_RUN = False and run again.  Re-runnable: it only ever touches lines
 that have no analytic distribution yet, so a second run is a no-op.
 """
 
-# True reports and writes nothing. Flip to False only after reading a dry run.
-DRY_RUN = True
+# Reports and writes nothing unless SEQ_APPLY is set in the environment, so
+# applying never means editing a tracked file on the server and then fighting
+# the next git pull. To apply:
+#
+#   sudo -u odoo env SEQ_APPLY=1 /opt/odoo19E/.venv/bin/python3 \
+#       /opt/odoo19E/odoo-bin shell -c /etc/odoo/odoo.conf -d YOUR_DB \
+#       --no-http < ops/setup_analytic.py
+#
+import os
+
+DRY_RUN = os.environ.get("SEQ_APPLY", "").strip().lower() not in (
+    "1", "true", "yes", "y")
 
 # Making the plan mandatory on P&L accounts stops anything new slipping
 # through untagged - but imported entries arrive untagged by design and are
 # tagged by this script afterwards, so turning it on mid-import blocks
 # posting until this has run again. Leave it off until the import settles
 # into a rhythm, then turn it on deliberately.
-SET_APPLICABILITY = False
+SET_APPLICABILITY = os.environ.get("SEQ_APPLICABILITY", "").strip().lower() in (
+    "1", "true", "yes", "y")
 
 PLAN_NAME = "Project"
 
