@@ -160,7 +160,32 @@ FAR_CATEGORIES = (
     (re.compile(r"COMPUTER\s+SOFTWARE", re.I), "software"),
 )
 FAR_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
+# "FIXED ASSETS REGISTER AS AT 30TH NOVEMBER 2026"
+FAR_AS_AT = re.compile(
+    r"AS\s+AT\s+(\d{1,2})(?:ST|ND|RD|TH)?\s+([A-Za-z]+),?\s+(\d{4})", re.I)
+MONTH_NAMES = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
 FAR_SKIP = re.compile(r"^(total|grand total|s/n|ref\.?\s*no)", re.I)
+
+
+def far_cutoff(rows):
+    """The date the register is drawn to, taken from its own heading.
+
+    Hardcoding this was wrong: the cutoff moves every time the accountant
+    issues a new period, and a stale one makes every asset look like it was
+    over-charged by however many months have passed.
+    """
+    for row in rows[:8]:
+        for cell in row:
+            if not isinstance(cell, str):
+                continue
+            hit = FAR_AS_AT.search(cell)
+            if not hit:
+                continue
+            day, month, year = hit.groups()
+            number = MONTH_NAMES.get(month.lower())
+            if number:
+                return date(int(year), number, int(day))
+    return None
 
 
 def far_category(text):
@@ -188,15 +213,18 @@ def far_months_expected(purchase, cutoff=FAR_CUTOFF):
     return max(0, cutoff.month - purchase.month + 1)
 
 
-def parse_far(sheet, rate=FAR_RATE, cutoff=FAR_CUTOFF):
+def parse_far(sheet, rate=FAR_RATE, cutoff=None):
     """Yield one dict per asset in the FIXED ASSETS REGISTER sheet.
 
     Rows carry a variable number of leading text cells - most have Location
     and Description, the software row has only a Description - so the date of
     purchase is used as the anchor and the text read backwards from it.
     """
+    rows = list(sheet.iter_rows(values_only=True))
+    if cutoff is None:
+        cutoff = far_cutoff(rows) or FAR_CUTOFF
     category = None
-    for row in sheet.iter_rows(values_only=True):
+    for row in rows:
         cells = list(row)
         texts = [
             _s(c) for c in cells[:6]
@@ -222,6 +250,7 @@ def parse_far(sheet, rate=FAR_RATE, cutoff=FAR_CUTOFF):
         charged = far_months_charged(cost, annual, rate)
         expected = far_months_expected(purchase, cutoff)
         yield {
+            "cutoff": cutoff,
             "category": category,
             "location": texts[0] if len(texts) > 2 else "",
             "name": texts[-2],

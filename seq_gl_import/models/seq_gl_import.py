@@ -54,6 +54,12 @@ class SeqGlImport(models.Model):
              "any entry whose date cannot be established another way.",
     )
 
+    register_date = fields.Date(
+        readonly=True,
+        help="The date the fixed asset register is drawn to, read from its "
+             "own heading. Every asset's depreciation is judged against it.",
+    )
+
     general_journal_id = fields.Many2one(
         "account.journal",
         domain="[('type','=','general')]",
@@ -136,6 +142,9 @@ class SeqGlImport(models.Model):
             for a in self.env["account.asset"].search(
                 [("state", "!=", "model")])
         } if "account.asset" in self.env else set()
+
+        if rows:
+            self.register_date = rows[0]["cutoff"]
 
         for row in rows:
             cat = cats.get(row["category"])
