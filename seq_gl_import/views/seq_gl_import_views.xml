@@ -118,6 +118,15 @@
                                 register is hand-calculated, so these are worth
                                 reviewing before the assets are confirmed.
                             </div>
+                            <div class="alert alert-info" role="alert"
+                                 invisible="not asset_ids">
+                                These assets are a record of what the company
+                                owns, not a source of postings. The GL import
+                                already posts the depreciation they describe,
+                                from the accountant's own figures, so they
+                                stay in <strong>draft</strong> - confirming one
+                                would post it twice.
+                            </div>
                             <button name="action_create_assets" type="object"
                                     string="Create assets" class="btn-primary"
                                     invisible="not asset_new or state not in ['checked','done']"/>
