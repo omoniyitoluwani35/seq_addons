@@ -53,12 +53,15 @@
                     <div class="alert alert-danger" role="alert"
                          invisible="entry_changed == 0">
                         <strong><field name="entry_changed" readonly="1"/> entry(ies)
-                        changed upstream.</strong> Some of their lines are already
-                        in the ledger and some are not, which means the workbook
-                        was edited after it was last imported. These are left
-                        alone: creating them would half-duplicate the entry.
-                        Review each, then reverse and repost it if the change
-                        should stand.
+                        partly in the ledger.</strong> Some of their lines are
+                        already there and some are not. Either the workbook was
+                        edited since it was last imported, or the entry in Odoo
+                        has had lines changed or removed since. These are
+                        skipped, never altered: creating them would duplicate
+                        the lines that are already posted. Show the Matched
+                        Lines and Sheet Row columns to see how many are missing,
+                        open the entry, and compare it against those rows in the
+                        workbook.
                     </div>
                     <notebook>
                         <page string="Accounts" name="accounts">
