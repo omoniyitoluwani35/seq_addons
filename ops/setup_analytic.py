@@ -19,6 +19,13 @@ that have no analytic distribution yet, so a second run is a no-op.
 # True reports and writes nothing. Flip to False only after reading a dry run.
 DRY_RUN = True
 
+# Making the plan mandatory on P&L accounts stops anything new slipping
+# through untagged - but imported entries arrive untagged by design and are
+# tagged by this script afterwards, so turning it on mid-import blocks
+# posting until this has run again. Leave it off until the import settles
+# into a rhythm, then turn it on deliberately.
+SET_APPLICABILITY = False
+
 PLAN_NAME = "Project"
 
 # code, name  -- code shows in the analytic account list and in reports
@@ -58,6 +65,18 @@ ACCOUNT_OVERRIDE = {
 
 # Longest / most specific first. "Arusha" last so the loan names above
 # never win on a stray match.
+# The accountant writes the same property both ways - "JACOBS BAY" on the
+# revenue account, "JACOB's BAY" on the payables one - so the apostrophe is
+# removed from both sides before matching. Without this, 9451 ACCOUNT
+# PAYABLES JACOB's BAY falls through every rule, taking 514,640,000.00 with
+# it.
+APOSTROPHES = str.maketrans("", "", "'\u2018\u2019\u02bc`")
+
+
+def norm(text):
+    return (text or "").lower().translate(APOSTROPHES)
+
+
 NAME_RULES = [
     ("ali baba",   "Ali Baba"),
     ("jacobs bay", "Jacobs Bay"),
@@ -97,9 +116,9 @@ def in_scope(code):
 def rule_for(code, name, journal_code):
     if code in ACCOUNT_OVERRIDE:
         return ACCOUNT_OVERRIDE[code], "override"
-    low = (name or "").lower()
+    low = norm(name)
     for key, proj in NAME_RULES:
-        if key in low:
+        if norm(key) in low:
             return proj, "account name"
     if journal_code in JOURNAL_RULES:
         return JOURNAL_RULES[journal_code], "journal"
@@ -151,7 +170,11 @@ for code, name in PROJECTS:
 # Make the plan mandatory on P&L accounts so nothing new slips through
 # untagged. Best effort: the model's selection values vary by build.
 print("\nApplicability (make Project mandatory on P&L accounts):")
-if DRY_RUN or not plan:
+if not SET_APPLICABILITY:
+    print("  SET_APPLICABILITY is off - leaving the plan optional.")
+    print("  Imported entries arrive untagged and are tagged by this script,")
+    print("  so making it mandatory now would block posting a fresh import.")
+elif DRY_RUN or not plan:
     print("  would add rules for account prefixes 1, 2, 3, 4")
 else:
     App = env.get("account.analytic.applicability")
