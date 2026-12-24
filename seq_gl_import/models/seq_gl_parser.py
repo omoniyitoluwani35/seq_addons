@@ -341,8 +341,13 @@ def section_period(text, year):
     hit = PERIOD_SECTION.match(_s(text))
     if not hit or not year:
         return None
+    start = MONTHS[hit.group(1).lower()[:3]]
     month = MONTHS[hit.group(2).lower()[:3]]
     when = int(hit.group(3)) if hit.group(3) else year
+    # "DECEMBER - JANUARY" crosses into the next year. Without this the end
+    # month lands eleven months before the start of its own section.
+    if month < start:
+        when += 1
     return date(when, month, calendar.monthrange(when, month)[1])
 
 
