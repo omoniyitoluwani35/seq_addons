@@ -297,10 +297,30 @@ class SeqGlImport(models.Model):
             if m.code_override
         }
 
+        # Codes the TB never mentions carry no type and can never be posted,
+        # so a line on one is dropped here rather than after the entry has
+        # been counted. Counting first was a quiet, permanent bug: the
+        # opening trial balance lists three such accounts at zero - EXTERNAL
+        # LOANS, LEASE LIABILITIES, PROV. FOR DOUBTFUL DEBTS - so its move was
+        # created with 34 of 37 lines and every later import found it short
+        # and called it changed, for ever. A line on an unknown code that
+        # carries a balance is a real problem and still reaches the check in
+        # _link_lines_to_accounts.
+        known = set(self.account_ids.mapped("code")) | set(
+            self.account_ids.mapped("raw_code"))
+
         Entry = self.env["seq.gl.import.entry"]
         previous = False
+        dropped = 0
         for entry in entries:
-            lines = entry["lines"]
+            lines = [
+                l for l in entry["lines"]
+                if l["code"] in known or l["raw_code"] in known
+                or abs(l["amount"]) > 0.005
+            ]
+            dropped += len(entry["lines"]) - len(lines)
+            if not lines:
+                continue
             dates = [l["date"] for l in lines if l["date"]]
             # 52 of 193 entries carry no date on any line, so it has to be
             # established. In order of how much it can be trusted.
@@ -351,6 +371,11 @@ class SeqGlImport(models.Model):
                 "fingerprint": l["fingerprint"],
                 "already_posted": l["fingerprint"] in posted,
             } for l in lines])
+
+        if dropped:
+            _logger.info(
+                "seq_gl_import: dropped %s zero-value line(s) on codes absent "
+                "from the TB", dropped)
 
     # --------------------------------------------------------------- accounts
 
