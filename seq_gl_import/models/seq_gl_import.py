@@ -652,6 +652,28 @@ class SeqGlImport(models.Model):
                 "These assets have no category mapping: %s",
                 ", ".join(missing.mapped("name"))))
 
+        # Resolve the project again here rather than trusting what staging
+        # found. The analytic accounts are usually created after the first
+        # parse, so a record staged before they existed carries no project,
+        # and an asset created untagged stays untagged - re-parsing does not
+        # reach back into one already created.
+        places = {
+            (m.location or "").strip().lower(): m
+            for m in self.env["seq.gl.asset.location"].search([])
+        }
+        Analytic = self.env["account.analytic.account"]
+
+        def project(stage):
+            if stage.analytic_account_id:
+                return stage.analytic_account_id
+            place = places.get((stage.location or "").strip().lower())
+            if not (place and place.project_name):
+                return Analytic
+            found = Analytic.search([("name", "=", place.project_name)], limit=1)
+            if found:
+                stage.analytic_account_id = found
+            return found
+
         cache = {}
 
         def account(code):
@@ -664,9 +686,10 @@ class SeqGlImport(models.Model):
                 cache[code] = found
             return cache[code]
 
-        created = 0
+        created = untagged = 0
         for stage in todo:
             cat = stage.category_id
+            analytic = project(stage)
             vals = {
                 "name": stage.name,
                 "original_value": stage.original_value,
@@ -682,19 +705,27 @@ class SeqGlImport(models.Model):
             }
             if "prorata_computation_type" in Asset._fields:
                 vals["prorata_computation_type"] = "constant_periods"
-            if stage.analytic_account_id and "analytic_distribution" in Asset._fields:
-                vals["analytic_distribution"] = {
-                    str(stage.analytic_account_id.id): 100.0}
+            if analytic and "analytic_distribution" in Asset._fields:
+                vals["analytic_distribution"] = {str(analytic.id): 100.0}
+            elif stage.location:
+                untagged += 1
             stage.asset_id = Asset.create(vals)
             stage.status = "existing"
             created += 1
 
-        self._relog(_(
+        note = _(
             "Created %(n)s assets, in draft, carrying %(acc)s of depreciation "
             "already taken. %(flag)s need review before they are confirmed.",
             n=created,
             acc=f"{sum(todo.mapped('accumulated')):,.2f}",
-            flag=self.asset_flagged))
+            flag=self.asset_flagged)
+        if untagged:
+            note += _(
+                " %(u)s have a location but no analytic account, so their "
+                "depreciation is not attributed to a project. Create the "
+                "analytic accounts and these assets will need tagging by "
+                "hand.", u=untagged)
+        self._relog(note)
         return True
 
     # ------------------------------------------------------------------- log
