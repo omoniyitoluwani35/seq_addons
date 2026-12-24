@@ -327,8 +327,20 @@ class SeqGlImport(models.Model):
             if dates:
                 when, source = max(dates), "line"
             else:
+                # The section the accountant filed it under beats the
+                # narration he typed on it: the narration is copied from the
+                # entry above often enough to be wrong, and the section is
+                # where he physically put it. Where they disagree the section
+                # is used and the entry says so, because a narration naming
+                # the period an expense COVERS is not the same claim as the
+                # period it was RECORDED in, and that is his call.
+                here = entry.get("section_date")
                 named = parser.parse_period(entry["narration"])
-                if named:
+                if here and named and here != named:
+                    when, source = here, "conflict"
+                elif here:
+                    when, source = here, "section"
+                elif named:
                     when, source = named, "narration"
                 elif "trial balance" in (entry["narration"] or "").lower():
                     when, source = self.opening_date, "opening"
@@ -351,6 +363,7 @@ class SeqGlImport(models.Model):
                 "narration": entry["narration"] or _("(no narration)"),
                 "date": when,
                 "date_source": source,
+                "section": entry.get("section") or "",
                 "first_row": entry["first_row"],
                 "last_row": entry["last_row"],
                 "line_count": len(lines),

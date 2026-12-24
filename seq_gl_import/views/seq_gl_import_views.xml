@@ -95,6 +95,7 @@
                                     <field name="status"/>
                                     <field name="date"/>
                                     <field name="date_source"/>
+                                    <field name="section" optional="show"/>
                                     <field name="narration"/>
                                     <field name="bank_codes"/>
                                     <field name="journal_id"/>

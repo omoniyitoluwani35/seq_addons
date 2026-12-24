@@ -324,6 +324,27 @@ PERIOD_ONE = re.compile(rf"\b({_M})[a-z]*\s+(\d{{4}})", re.I)
 # not to what came before.
 NARRATION_START = ("being", "to record", "represents")
 
+# The GL is laid out in period sections - "APRIL - MAY 2026", "JUNE- JULY",
+# "AUGUST - SEPTEMBER", "OCTOBER - NOVEMBER" - with bank names as sub-headings
+# inside them. The section is structural: the accountant physically put the
+# entry there. A narration is typed per entry and can be copied from the one
+# before, which is how a June-July depreciation entry came to be headed
+# "Apr - May 2026". So only a heading that is nothing but a period updates
+# the section, and bank sub-headings leave it alone. The year is often left
+# off, and is taken from the last date seen on a line.
+PERIOD_SECTION = re.compile(
+    rf"^\s*({_M})[a-z]*\s*(?:-|–|to)\s*({_M})[a-z]*\s*(\d{{4}})?\s*$", re.I)
+
+
+def section_period(text, year):
+    """The last day of a section heading's end month, or None."""
+    hit = PERIOD_SECTION.match(_s(text))
+    if not hit or not year:
+        return None
+    month = MONTHS[hit.group(2).lower()[:3]]
+    when = int(hit.group(3)) if hit.group(3) else year
+    return date(when, month, calendar.monthrange(when, month)[1])
+
 
 def looks_like_narration(text):
     return (text or "").strip().lower().startswith(NARRATION_START)
@@ -354,6 +375,9 @@ def parse_gl(sheet):
     """
     pending = []
     heading = ""
+    section = ""
+    section_date = None
+    last_year = None
     row_number = 0
     for row in sheet.iter_rows(values_only=True):
         row_number += 1
@@ -370,6 +394,8 @@ def parse_gl(sheet):
                     # A header closing a block describes what follows, so the
                     # block takes the heading that opened it instead.
                     "narration": text if narration else heading,
+                    "section": section,
+                    "section_date": section_date,
                     "lines": pending,
                     "first_row": pending[0]["row"],
                     "last_row": row_number,
@@ -377,12 +403,18 @@ def parse_gl(sheet):
                 pending = []
             if not narration:
                 heading = text
+                found = section_period(text, last_year)
+                if found:
+                    section, section_date = text.strip(), found
             continue
 
         if code and amount is not None:
+            when = _d(padded[0]) or _d(padded[1])
+            if when:
+                last_year = when.year
             pending.append({
                 "row": row_number,
-                "date": _d(padded[0]) or _d(padded[1]),
+                "date": when,
                 "raw_code": code,
                 "code": clean_code(code),
                 "name": text,

@@ -63,8 +63,14 @@ class SeqGlImportEntry(models.Model):
 
     narration = fields.Char(required=True)
     date = fields.Date()
+    section = fields.Char(
+        readonly=True,
+        help="The period heading in the GL that this entry is filed under.",
+    )
     date_source = fields.Selection([
         ("line", "From its own lines"),
+        ("section", "Period heading it is filed under"),
+        ("conflict", "Heading and narration disagree"),
         ("narration", "Period named in the narration"),
         ("previous entry", "Inherited from the entry above"),
         ("opening", "Opening date"),
