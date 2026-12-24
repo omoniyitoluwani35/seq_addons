@@ -393,10 +393,56 @@ class SeqGlImport(models.Model):
                 created += 1
             row.account_id = account
 
+        remembered = self._remember_decisions()
+
         self._link_lines_to_accounts()
         self.state = "mapped"
-        self._relog(_("Chart applied: %s created, %s updated.", created, updated))
+        self._relog(_(
+            "Chart applied: %(new)s created, %(upd)s updated. %(mem)s "
+            "decision(s) remembered for next time.",
+            new=created, upd=updated, mem=remembered))
         return True
+
+    def _remember_decisions(self):
+        """Write hand-made decisions back to the mapping table.
+
+        A decision taken here used to live only on the import record, so the
+        same accounts came back as Decide on every new workbook - the four
+        Account Payables every period. A choice that merely agrees with the
+        class map is not worth storing, because the class map will reach it
+        again on its own. A choice that DIFFERS is the accountant overruling
+        the class, and that is what has to persist.
+        """
+        Map = self.env["seq.gl.account.map"]
+        source = _("Remembered from '%(name)s' on %(when)s.",
+                   name=self.name, when=fields.Date.context_today(self))
+        remembered = 0
+
+        for row in self.account_ids:
+            if not row.account_type or row.account_type == row.suggested_type:
+                continue
+            code = (row.raw_code or row.code).strip()
+            existing = Map.search([("code", "=", code)], limit=1)
+            if existing:
+                # Never touch code_override: it solves a different problem
+                # and may have been set by hand.
+                if existing.account_type == row.account_type:
+                    continue
+                existing.write({
+                    "account_type": row.account_type,
+                    "reconcile": row.reconcile or existing.reconcile,
+                    "note": source,
+                })
+            else:
+                Map.create({
+                    "code": code,
+                    "account_type": row.account_type,
+                    "reconcile": (
+                        row.reconcile or row.account_type in RECONCILE_REQUIRED),
+                    "note": source,
+                })
+            remembered += 1
+        return remembered
 
     def _link_lines_to_accounts(self):
         by_code = {a.code: a.account_id for a in self.account_ids if a.account_id}
