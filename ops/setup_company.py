@@ -47,8 +47,13 @@ CURRENCY = "NGN"
 FISCAL_LAST_MONTH = "12"
 FISCAL_LAST_DAY = 31
 
-# Odoo needs exactly one Current Year Earnings account and the trial balance
-# has none: 5225 is Retained Earnings, which is a different thing.
+# A generic chart ships TWO equity_unaffected accounts. Odoo carries the
+# year's result into that type, so two means the carry-over has a choice to
+# make and the balance sheet can disagree with itself. Keep one, demote the
+# other to plain equity. Set to None to leave both alone and decide by hand.
+DEMOTE_EARNINGS = "999998"
+
+# Only created when no equity_unaffected account exists at all.
 EARNINGS_CODE = "5230"
 EARNINGS_NAME = "CURRENT YEAR EARNINGS"
 
@@ -131,32 +136,52 @@ else:
 
 print("\n2. Current year earnings")
 existing = Account.search([("account_type", "=", "equity_unaffected")])
-if existing:
+if not existing:
+    ensure(EARNINGS_CODE, EARNINGS_NAME, "equity_unaffected")
+else:
     print(f"  have     {', '.join(f'{a.code} {a.name}' for a in existing)}")
     if len(existing) > 1:
-        print("  WARNING: Odoo expects exactly one; remove the extras by hand")
-else:
-    ensure(EARNINGS_CODE, EARNINGS_NAME, "equity_unaffected")
+        spare = existing.filtered(lambda a: a.code == DEMOTE_EARNINGS)
+        if spare:
+            print(f"  DEMOTE   {spare.code} {spare.name} -> equity, leaving "
+                  f"{(existing - spare).code} as the only one")
+            if not DRY_RUN:
+                spare.account_type = "equity"
+        else:
+            print(f"  WARNING: {len(existing)} of them and DEMOTE_EARNINGS "
+                  f"names none - pick one and demote the rest by hand")
 
 print("\n3. Outstanding receipts and payments")
 pair = []
 for code, name, kind in OUTSTANDING:
     pair.append(ensure(code, name, kind))
-fields = company._fields
-for side, acc, field in (
-        ("receipts", pair[0], "account_journal_payment_debit_account_id"),
-        ("payments", pair[1], "account_journal_payment_credit_account_id")):
-    if field not in fields:
-        print(f"  {field} is not on res.company in this version - set the "
-              f"outstanding {side} account on each journal instead")
-        continue
-    if DRY_RUN or not acc:
-        print(f"  would set company outstanding {side}")
-    elif company[field] != acc:
-        company[field] = acc
-        print(f"  company outstanding {side} -> {acc.code}")
-    else:
-        print(f"  company outstanding {side} already {acc.code}")
+# Odoo 19 has no company-level outstanding accounts: they live on each
+# journal's payment method lines, so they are set per journal below.
+inbound_account, outbound_account = pair[0], pair[1]
+legacy = [f for f in ("account_journal_payment_debit_account_id",
+                      "account_journal_payment_credit_account_id")
+          if f in company._fields]
+print(f"  set per journal ({'company-level fields exist too' if legacy else 'no company-level fields in this version'})")
+
+
+def set_outstanding(journal):
+    """Point the journal's payment methods at the outstanding accounts.
+
+    Left empty, a payment posts straight to the bank account and never sits
+    in an outstanding state, which is the step bank reconciliation matches
+    against.
+    """
+    done = []
+    for lines, acc, side in (
+            (journal.inbound_payment_method_line_ids, inbound_account, "in"),
+            (journal.outbound_payment_method_line_ids, outbound_account, "out")):
+        for line in lines:
+            if "payment_account_id" not in line._fields:
+                return ["no payment_account_id on this version"]
+            if not line.payment_account_id and acc:
+                line.payment_account_id = acc
+                done.append(f"{side}:{line.name or line.code}")
+    return done
 
 print("\n4. Bank journals")
 print(f"  {'account':<9}{'journal':<8}{'name':<28}what")
@@ -179,13 +204,25 @@ for code, (jcode, jname) in sorted(BANKS.items()):
     print(f"  {code:<9}{jcode:<8}{jname[:27]:<28}CREATE")
     made += 1
     if not DRY_RUN:
-        Journal.create({
+        created = Journal.create({
             "name": jname, "code": jcode, "type": "bank",
             "default_account_id": acc.id, "company_id": company.id,
         })
+        touched = set_outstanding(created)
+        if touched:
+            print(f"  {'':<9}{'':<8}{'':<28}outstanding set: {', '.join(touched)}")
 
 print("\n" + "-" * 74)
+# An existing journal may predate the outstanding accounts.
+if not DRY_RUN:
+    for j in Journal.search([("type", "=", "bank")]):
+        later = set_outstanding(j)
+        if later:
+            print(f"  {j.code:<9}{'':<8}{'':<28}outstanding filled in: {', '.join(later)}")
+
 print(f"{made} journal(s) to create, {skipped} skipped")
+if skipped:
+    print("Apply the chart of accounts in the import wizard, then run this again.")
 if DRY_RUN:
     print("DRY RUN - nothing written. Re-run with SEQ_APPLY=1 to apply.")
 else:
