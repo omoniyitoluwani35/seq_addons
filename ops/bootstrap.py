@@ -62,9 +62,13 @@ print(f"SEQUOIA BOOTSTRAP   [{'DRY RUN - nothing written' if DRY_RUN else 'APPLY
 print(f"Database: {env.cr.dbname}   Workbook: {WORKBOOK or '(none given)'}")
 print(bar)
 
+ran = False
 if not WORKBOOK or not os.path.isfile(WORKBOOK):
     print("\nSEQ_WORKBOOK must point to a readable .xlsx file. Nothing done.")
+    if WORKBOOK:
+        print(f"  {WORKBOOK} is not a file the odoo user can read.")
 else:
+    ran = True
     heading("Company: currency, financial year, earnings account")
     exec(open(COMPANY_SCRIPT).read(), globals())
 
@@ -142,7 +146,9 @@ else:
                     print(f"  {line}")
 
 print(f"\n{bar}")
-if DRY_RUN:
+if not ran:
+    print("Nothing to commit.")
+elif DRY_RUN:
     print("DRY RUN - nothing written. Re-run with SEQ_APPLY=1 to apply.")
 else:
     env.cr.commit()
