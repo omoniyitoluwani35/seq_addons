@@ -34,6 +34,7 @@ that has been edited upstream is reported rather than half-duplicated.
         "security/ir.model.access.csv",
         "data/seq_gl_map_data.xml",
         "data/seq_gl_asset_data.xml",
+        "data/seq_gl_cron.xml",
         "views/seq_gl_map_views.xml",
         "views/seq_gl_asset_views.xml",
         "views/seq_gl_import_views.xml",

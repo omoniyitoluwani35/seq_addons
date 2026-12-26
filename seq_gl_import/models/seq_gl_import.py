@@ -7,6 +7,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from . import seq_gl_parser as parser
+from .seq_gl_analytic import summarise
 
 _logger = logging.getLogger(__name__)
 
@@ -612,10 +613,24 @@ class SeqGlImport(models.Model):
             created += 1
 
         self.state = "done"
-        self._relog(_(
+        note = _(
             "Created %s entries. Skipped %s already imported. %s changed "
             "upstream and were left alone.",
-            created, self.entry_existing, self.entry_changed))
+            created, self.entry_existing, self.entry_changed)
+
+        # Tag before anything can be posted. Leaving it to the nightly cron
+        # would allow a posted line with no project on it, and the project
+        # reports are what the client reads.
+        if created:
+            lines = self.env["account.move.line"].search([
+                ("move_id", "in", self.entry_ids.mapped("move_id").ids),
+                ("analytic_distribution", "=", False),
+            ])
+            if lines:
+                note += "\n" + summarise(
+                    self.env["account.move.line"]._seq_gl_tag_projects(lines))
+
+        self._relog(note)
         return True
 
     # ---------------------------------------------------------------- assets

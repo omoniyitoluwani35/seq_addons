@@ -1,4 +1,11 @@
-"""
+"""NOTE, December 2026: the rules below now also live in the module, at
+seq_gl_import/models/seq_gl_analytic.py, where tagging runs at the end of
+Create entries and again nightly by cron. They were verified identical when
+moved. This script stays for one-off runs and for the applicability step,
+which the module does not do - but a normal monthly import no longer needs
+it.
+
+
 Sequoia — create the Project analytic plan and retro-tag the imported GL.
 
 Not a standalone script: it needs Odoo's `env`, so it is fed to the shell
