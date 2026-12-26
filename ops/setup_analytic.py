@@ -60,11 +60,15 @@ PROJECTS = [
 # No bank account, no journal, no inflows. Out of scope, like 7400 and 7410.
 # Add it back as a project when it has its own bank account and funding.
 
-# Accounts the accountant reports BELOW the three project blocks, in Note 13
-# "Depreciation of property, plant and equipment" (4370 + 4390 =
-# 10,459,567.00). They carry no analytic at all, which reproduces his
-# presentation: project gross profits first, depreciation after.
-NO_ANALYTIC = {"4370", "4390"}
+# Reported below the project blocks, so they carry no analytic at all.
+# 4370 and 4390 are Note 13 depreciation. 2011 OTHER INCOME sits at SOPL
+# row 39, between "Gross Profit" and "Gross Profit Before Depreciation" -
+# outside the three project blocks, the same as depreciation. Listing it
+# here is what tells the difference between a deliberate gap and a rule
+# that failed to match. 2010 CONSTRUCTION CONTRACT REVENUE is deliberately
+# NOT listed: it is nil today, and if it ever carries a balance it should
+# surface as unmatched rather than be assumed company-level.
+NO_ANALYTIC = {"4370", "4390", "2011"}
 
 # Accounts naming two projects. Tag to whoever HOLDS the balance:
 # 7375/7377 are Arusha's receivables; 9550/9551 are the borrower's payables.

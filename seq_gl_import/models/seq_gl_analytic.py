@@ -30,10 +30,15 @@ PROJECTS = [
     ("RAY", "Rayyan Garki"),
 ]
 
-# Reported below the project blocks, in Note 13. Carrying no analytic is what
-# reproduces the accountant's presentation: project gross profits first,
-# depreciation after. Not a gap.
-NO_ANALYTIC = {"4370", "4390"}
+# Reported below the project blocks, so they carry no analytic at all.
+# 4370 and 4390 are Note 13 depreciation. 2011 OTHER INCOME sits at SOPL
+# row 39, between "Gross Profit" and "Gross Profit Before Depreciation" -
+# outside the three project blocks, the same as depreciation. Listing it
+# here is what tells the difference between a deliberate gap and a rule
+# that failed to match. 2010 CONSTRUCTION CONTRACT REVENUE is deliberately
+# NOT listed: it is nil today, and if it ever carries a balance it should
+# surface as unmatched rather than be assumed company-level.
+NO_ANALYTIC = {"4370", "4390", "2011"}
 
 # Accounts naming two projects: tag to whoever HOLDS the balance.
 ACCOUNT_OVERRIDE = {
