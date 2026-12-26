@@ -67,10 +67,30 @@ NAME_RULES = [
     ("arusha", "Arusha"),
 ]
 
+# Keyed on the BANK ACCOUNT the entry touched, not on the journal it was
+# filed in. Keying on the journal made the tagging depend on journals being
+# created before the entries, which they were not, so this rule never fired
+# once: every bank charge fell through to Arusha. The entry records which
+# bank it touched either way, so reading that removes the dependency.
+#
+# 8437 and 8438 arrived with the November workbook and had no rule at all.
+BANK_RULES = {
+    "8420": "Arusha",        # Moniepoint - Arusha
+    "8438": "Arusha",        # Summit Bank - Arusha
+    "8445": "Ali Baba",      # Moniepoint - Ali Baba
+    "8436": "Ali Baba",      # Summit Bank - Ali Baba
+    "8437": "Jacobs Bay",    # Summit Bank - Jacobs Bay
+    "8440": "Rayyan Garki",  # Moniepoint - Rayyan
+}
+
+# Kept for lines that did not come from an import and so have no entry to
+# read a bank off; the codes are the journals that mirror the banks above.
 JOURNAL_RULES = {
     "MPARU": "Arusha",
+    "SUMAR": "Arusha",
     "MPALI": "Ali Baba",
     "SUMAB": "Ali Baba",
+    "SUMJB": "Jacobs Bay",
     "MPRAY": "Rayyan Garki",
 }
 
@@ -96,14 +116,21 @@ def in_scope(code):
     return (code and code[0] in "1234") or code in PROJECT_BS
 
 
-def rule_for(code, name, journal_code):
-    """Which project a line belongs to, and which rule said so."""
+def rule_for(code, name, journal_code, bank_code=None):
+    """Which project a line belongs to, and which rule said so.
+
+    bank_code is the single bank the line's entry touched, where there was
+    exactly one. An entry spanning several banks has no one property, so it
+    falls through to the note 6 fallback, as it should.
+    """
     if code in ACCOUNT_OVERRIDE:
         return ACCOUNT_OVERRIDE[code], "override"
     low = norm(name)
     for key, project in NAME_RULES:
         if norm(key) in low:
             return project, "account name"
+    if bank_code in BANK_RULES:
+        return BANK_RULES[bank_code], "bank"
     if journal_code in JOURNAL_RULES:
         return JOURNAL_RULES[journal_code], "journal"
     if code in ACCOUNT_FALLBACK:
@@ -153,6 +180,15 @@ class AccountMoveLine(models.Model):
         if not projects:
             return {"tagged": 0, "unmatched": {}, "below": 0, "out_of_scope": 0}
 
+        # Which bank each imported entry touched, so the rule does not need
+        # the move to be filed in a bank journal.
+        banks = {}
+        for entry in self.env["seq.gl.import.entry"].search(
+                [("move_id", "!=", False), ("bank_codes", "!=", False)]):
+            codes = [c.strip() for c in entry.bank_codes.split(",") if c.strip()]
+            if len(codes) == 1:
+                banks[entry.move_id.id] = codes[0]
+
         tagged = below = out_of_scope = 0
         unmatched = {}
         by_project = {}
@@ -164,7 +200,8 @@ class AccountMoveLine(models.Model):
             if code in NO_ANALYTIC:
                 below += 1
                 continue
-            name, _how = rule_for(code, line.account_id.name, line.journal_id.code)
+            name, _how = rule_for(code, line.account_id.name,
+                                  line.journal_id.code, banks.get(line.move_id.id))
             account = projects.get(name) if name else None
             if not account:
                 key = (code, line.account_id.name or "")
