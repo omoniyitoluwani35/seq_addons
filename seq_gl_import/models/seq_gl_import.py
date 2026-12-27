@@ -633,6 +633,52 @@ class SeqGlImport(models.Model):
         self._relog(note)
         return True
 
+    def action_refile_entries(self):
+        """Move draft entries into the journal their bank implies.
+
+        _assign_journals runs during the checks, so an import done before the
+        bank journals existed filed everything in the general journal. The
+        entries are harmless where they are - nothing reconciles against them
+        - but a bank's entries belong in that bank's journal, and while they
+        are draft it costs nothing to put them there.
+
+        Draft only. A posted move keeps its journal and its number; moving one
+        would mean reversing and reposting, which is the accountant's call and
+        not something a button should do.
+        """
+        self.ensure_one()
+        self._assign_journals()
+
+        moved = 0
+        skipped_posted = 0
+        tally = {}
+        for entry in self.entry_ids:
+            move = entry.move_id
+            if not move or not entry.journal_id:
+                continue
+            if move.journal_id == entry.journal_id:
+                continue
+            if move.state != "draft":
+                skipped_posted += 1
+                continue
+            # The number came from the old journal's sequence, so it is wrong
+            # for the new one. Clearing it lets Odoo draw a fresh number from
+            # the right sequence when the entry is posted.
+            if move.name and move.name != "/":
+                move.name = "/"
+            move.journal_id = entry.journal_id
+            tally[entry.journal_id.code] = tally.get(entry.journal_id.code, 0) + 1
+            moved += 1
+
+        note = _("Refiled %(n)s entr(ies): %(where)s.", n=moved,
+                 where=", ".join(f"{k} {v}" for k, v in sorted(tally.items()))
+                 or _("nothing to move"))
+        if skipped_posted:
+            note += _(" %(p)s already posted and left where they are.",
+                      p=skipped_posted)
+        self._relog(note)
+        return True
+
     # ---------------------------------------------------------------- assets
 
     # The field that declares prior depreciation has been spelled both ways

@@ -127,6 +127,10 @@
                                 stay in <strong>draft</strong> - confirming one
                                 would post it twice.
                             </div>
+                            <button name="action_refile_entries" type="object"
+                                    string="Refile into bank journals"
+                                    invisible="state != 'done'"
+                                    help="Move draft entries into the journal their bank implies. Posted entries are left alone."/>
                             <button name="action_create_assets" type="object"
                                     string="Create assets" class="btn-primary"
                                     invisible="not asset_new or state not in ['checked','done']"/>
