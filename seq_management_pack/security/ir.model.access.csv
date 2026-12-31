@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_seq_property_capacity_user,seq.property.capacity.user,model_seq_property_capacity,account.group_account_readonly,1,0,0,0
+access_seq_property_capacity_manager,seq.property.capacity.manager,model_seq_property_capacity,account.group_account_manager,1,1,1,1
