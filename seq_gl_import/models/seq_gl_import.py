@@ -421,6 +421,14 @@ class SeqGlImport(models.Model):
                 "account_type": row.account_type,
                 "reconcile": bool(
                     row.reconcile or row.account_type in RECONCILE_REQUIRED),
+                # The management pack groups by these, so they have to
+                # outlive the staging rows they arrive on. A blank column in
+                # the workbook does not erase a heading someone corrected by
+                # hand: only a value replaces a value.
+                **({"seq_statement_heading": row.statement_heading}
+                   if row.statement_heading else {}),
+                **({"seq_note_heading": row.note_heading}
+                   if row.note_heading else {}),
             }
             account = row.account_id or Account.search(
                 [("code", "=", row.code)], limit=1)
